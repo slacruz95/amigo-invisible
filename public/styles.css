@@ -34,3 +34,7 @@ input[readonly] { text-overflow: ellipsis; }
 [hidden] { display: none !important; }
 
 #waiting { font-size: 1.35rem; font-weight: 750; }
+.participant-footer { display: flex; justify-content: flex-end; margin-top: 2rem; }
+button.quiet-button { margin: 0; padding: .5rem .25rem; border: 0; background: transparent; color: #586b61; font-size: .875rem; font-weight: 400; }
+button.quiet-button:hover { background: transparent; color: #245643; text-decoration: underline; }
+.account-entry { display: inline-block; margin-top: 1.25rem; color: #cfedba; text-underline-offset: .2em; font-size: .875rem; }

@@ -168,13 +168,20 @@ async function load() {
   show("home");
 }
 
-find("enter").onsubmit = async event => {
-  event.preventDefault();
-  const button = event.currentTarget.querySelector("button");
-  button.disabled = true;
+async function enterPlayer(register = false) {
+  const form = find("enter");
+  if (!form.reportValidity()) return;
+  const name = find("name").value.trim().replace(/\s+/gu, " ");
+  if (!name) {
+    status.textContent = "Escribí tu nombre.";
+    return;
+  }
+  if (register && !window.confirm(`¿Registrar a «${name}»? Si ya participás, cancelá y usá tu nombre registrado para entrar.`)) return;
+  const buttons = form.querySelectorAll("button");
+  buttons.forEach(button => { button.disabled = true; });
   status.textContent = "";
   try {
-    const data = await api("enter", personalToken, { name: find("name").value });
+    const data = await api(register ? "register" : "enter", null, { name });
     if (data.admin) {
       adminToken = data.token;
       if (location.hash === "#admin") await load();
@@ -182,14 +189,29 @@ find("enter").onsubmit = async event => {
     } else {
       personalToken = data.token;
       try { localStorage.setItem("amigo-personal", data.token); } catch {}
-      location.hash = `personal/${data.token}`;
+      const target = `#personal/${data.token}`;
+      if (location.hash === target) await load();
+      else location.hash = target;
     }
-    event.target.reset();
+    form.reset();
   } catch (error) {
     status.textContent = error.message;
   } finally {
-    button.disabled = false;
+    buttons.forEach(button => { button.disabled = false; });
   }
+}
+
+find("enter").onsubmit = event => {
+  event.preventDefault();
+  void enterPlayer();
+};
+find("register-player").onclick = () => { void enterPlayer(true); };
+find("signout-player").onclick = () => {
+  personalToken = undefined;
+  try { localStorage.removeItem("amigo-personal"); } catch {}
+  history.replaceState(null, "", link(""));
+  void load();
+  find("name").focus();
 };
 
 find("roster").onchange = updateDrawButton;

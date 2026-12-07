@@ -1,4 +1,4 @@
-import { api, watchAdmin } from "./rounds-api.mjs?v=10";
+import { api, watchAdmin } from "./rounds-api.mjs?v=11";
 
 const hash = location.hash.slice(1);
 if (/^(?:join|organize)\//u.test(hash) || (/^[A-Za-z0-9_-]+$/u.test(hash) && hash.length > 20)) {
@@ -22,20 +22,6 @@ let personalToken;
 try { personalToken = localStorage.getItem("amigo-personal"); } catch {}
 
 function show(view) {
-  if (view === "home") {
-    const hint = find("existing-player");
-    hint.hidden = !personalToken;
-    hint.textContent = "Ya te registraste. Usá el nombre anterior.";
-    if (personalToken) {
-      const saved = personalToken;
-      const current = generation;
-      api("remembered", saved).then(person => {
-        if (current !== generation || personalToken !== saved || find("home").hidden) return;
-        hint.hidden = !person;
-        if (person) hint.textContent = `Ya te registraste como ${person.name}. Usá ese nombre para entrar.`;
-      }).catch(() => {});
-    }
-  }
   for (const item of views) find(item).hidden = item !== view;
 }
 
@@ -179,6 +165,10 @@ async function load() {
   status.textContent = "";
   find("result").textContent = "";
   let [route, token, extra] = location.hash.slice(1).split("/");
+  if (!route && personalToken && location.pathname !== "/inscripcion") {
+    route = "personal";
+    token = personalToken;
+  }
   if (route === "jugador" && token === undefined) {
     route = "personal";
     token = personalToken;
@@ -226,13 +216,20 @@ async function load() {
   show("home");
 }
 
-find("enter").onsubmit = async event => {
-  event.preventDefault();
-  const button = event.currentTarget.querySelector("button");
-  button.disabled = true;
+async function enterPlayer(register = false) {
+  const form = find("enter");
+  if (!form.reportValidity()) return;
+  const name = find("name").value.trim().replace(/\s+/gu, " ");
+  if (!name) {
+    status.textContent = "Escribí tu nombre.";
+    return;
+  }
+  if (register && !window.confirm(`¿Registrar a «${name}»? Si ya participás, cancelá y usá tu nombre registrado para entrar.`)) return;
+  const buttons = form.querySelectorAll("button");
+  buttons.forEach(button => { button.disabled = true; });
   status.textContent = "";
   try {
-    const data = await api("enter", personalToken, { name: find("name").value });
+    const data = await api(register ? "register" : "enter", null, { name });
     if (data.admin) {
       adminToken = data.token;
       if (location.hash === "#admin") await load();
@@ -243,12 +240,25 @@ find("enter").onsubmit = async event => {
       if (location.hash === "#jugador") await load();
       else location.hash = "jugador";
     }
-    event.target.reset();
+    form.reset();
   } catch (error) {
     status.textContent = error.message;
   } finally {
-    button.disabled = false;
+    buttons.forEach(button => { button.disabled = false; });
   }
+}
+
+find("enter").onsubmit = event => {
+  event.preventDefault();
+  void enterPlayer();
+};
+find("register-player").onclick = () => { void enterPlayer(true); };
+find("signout-player").onclick = () => {
+  personalToken = undefined;
+  try { localStorage.removeItem("amigo-personal"); } catch {}
+  history.replaceState(null, "", link(""));
+  void load();
+  find("name").focus();
 };
 
 find("cancel-round").onclick = () => {

@@ -6,7 +6,7 @@
   <meta name="referrer" content="no-referrer">
   <title>Amigo invisible</title>
   <link rel="stylesheet" href="/styles.css">
-  <script type="module" src="/rounds.mjs?v=12"></script>
+  <script type="module" src="/rounds.mjs?v=13"></script>
   <style>
     #roster label { display: flex; align-items: center; gap: .65rem; margin: 0; cursor: pointer; }
     #roster input[type="checkbox"] { width: 1.125rem; height: 1.125rem; }
@@ -14,13 +14,14 @@
 </head>
 <body>
   <main>
-    <header><p class="eyebrow">INTERCAMBIO DE REGALOS</p><h1>Amigo invisible</h1></header>
+    <header><p class="eyebrow">INTERCAMBIO DE REGALOS</p><h1>Amigo invisible</h1><a class="account-entry" href="/app/">Mis sorteos · Entrar o crear cuenta</a></header>
     <section id="home">
       <form id="enter">
-        <p id="existing-player" hidden>Ya te registraste. Usá el nombre anterior.</p>
-        <label for="name">Tu nombre de usuario</label>
+        <p>Si ya participás, ingresá con el mismo nombre desde cualquier dispositivo.</p>
+        <label for="name">Tu nombre</label>
         <input id="name" required maxlength="60" autocomplete="username" placeholder="Escribí tu nombre">
         <button>Entrar</button>
+        <button id="register-player" type="button" class="secondary">Registrar un participante nuevo</button>
       </form>
     </section>
     <section id="participant" hidden>
@@ -28,6 +29,9 @@
       <p id="waiting">Esperá a que se haga el sorteo.</p>
       <p id="participant-round" hidden></p>
       <p id="result" aria-live="polite"></p>
+      <footer class="participant-footer">
+        <button id="signout-player" type="button" class="quiet-button">Salir</button>
+      </footer>
     </section>
     <section id="admin" hidden>
       <h2>Panel de administración</h2>

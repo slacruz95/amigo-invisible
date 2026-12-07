@@ -17,9 +17,11 @@
     <header><p class="eyebrow">INTERCAMBIO DE REGALOS</p><h1>Amigo invisible</h1></header>
     <section id="home">
       <form id="enter">
-        <label for="name">Tu nombre de usuario</label>
+        <p>Si ya participás, ingresá con el mismo nombre desde cualquier dispositivo.</p>
+        <label for="name">Tu nombre</label>
         <input id="name" required maxlength="60" autocomplete="username" placeholder="Escribí tu nombre">
         <button>Entrar</button>
+        <button id="register-player" type="button" class="secondary">Registrar un participante nuevo</button>
       </form>
     </section>
     <section id="participant" hidden>
@@ -27,10 +29,13 @@
       <label for="personal-link">Tu enlace personal</label>
       <input id="personal-link" readonly>
       <button type="button" data-copy="personal-link">Copiar mi enlace personal</button>
-      <p>Guardalo para entrar desde otro dispositivo. Conservá el enlace en privado.</p>
+      <p>También podés entrar escribiendo tu nombre desde cualquier dispositivo.</p>
       <p id="waiting">Esperá a que se haga el sorteo.</p>
       <p id="participant-round" hidden></p>
       <p id="result" aria-live="polite"></p>
+      <footer class="participant-footer">
+        <button id="signout-player" type="button" class="quiet-button">Salir</button>
+      </footer>
     </section>
     <section id="admin" hidden>
       <h2>Panel de administración</h2>

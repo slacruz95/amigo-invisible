@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="es-UY">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Mis sorteos · Amigo invisible</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/app/accounts.css">
+  <script type="module" src="/app/main.mjs"></script>
+</head>
+<body>
+  <main class="accounts-shell">
+    <header><p class="eyebrow">UN REGALO, MUCHAS SORPRESAS</p><h1>Amigo invisible</h1><p>Organizá tus sorteos y compartí la ilusión.</p></header>
+    <nav class="account-nav" aria-label="Navegación principal">
+      <a href="/">Sorteo familiar actual</a>
+      <a id="dashboard-link" href="#" hidden>Mis sorteos</a>
+      <span id="account-name"></span>
+    </nav>
+    <section id="loading"><p>Cargando tus sorteos…</p><button id="retry-account" type="button" class="secondary" hidden>Volver a intentar</button></section>
+    <section id="auth" hidden>
+      <h2 id="auth-title">Entrá a tus sorteos</h2>
+      <p>Creá tus propios sorteos o aceptá las invitaciones de tu familia y amigos.</p>
+      <button id="google" type="button" class="google-button">Continuar con Google</button>
+      <p class="divider">o con tu email</p>
+      <form id="auth-form">
+        <label for="email">Email</label><input id="email" type="email" required maxlength="254" autocomplete="email">
+        <label for="password">Contraseña</label><input id="password" type="password" required minlength="6" autocomplete="current-password">
+        <button id="auth-submit">Entrar</button>
+      </form>
+      <div class="auth-options">
+        <button id="toggle-auth" class="quiet-button" type="button">Crear una cuenta</button>
+        <button id="reset-password" class="quiet-button" type="button">Olvidé mi contraseña</button>
+      </div>
+    </section>
+    <section id="verify" hidden>
+      <h2>Confirmá tu correo</h2><p>Revisá tu bandeja de entrada y abrí el enlace de Firebase para continuar.</p>
+      <button id="check-verification" type="button">Ya lo confirmé</button>
+      <button id="resend-verification" class="secondary" type="button">Reenviar confirmación</button>
+    </section>
+    <section id="profile" hidden>
+      <h2>Cómo te van a encontrar</h2><p>Elegí un usuario único para que también puedan invitarte sin conocer tu email.</p>
+      <form id="profile-form">
+        <label for="display-name">Tu nombre</label><input id="display-name" required maxlength="60" autocomplete="name">
+        <label for="username">Nombre de usuario</label><input id="username" required minlength="3" maxlength="24" pattern="[a-zA-Z0-9_]{3,24}" autocomplete="username" aria-describedby="username-hint">
+        <p id="username-hint" class="muted">De 3 a 24 letras sin tildes, números o guion bajo. Por ejemplo: seba_95.</p>
+        <button>Guardar y continuar</button>
+      </form>
+    </section>
+    <section id="dashboard" hidden>
+      <div class="section-heading"><h2>Mis sorteos</h2><span id="my-username" class="muted"></span></div>
+      <p id="mail-notice" class="notice" hidden>Las invitaciones ya aparecen en la app al ingresar con el email invitado. El envío por correo todavía no está configurado; podés compartir el enlace del sorteo.</p>
+      <div id="inbox-area" hidden><h3>Te invitaron</h3><ul id="inbox" class="card-list"></ul></div>
+      <details id="create-area"><summary>Crear un sorteo</summary>
+        <form id="create-form">
+          <label for="draw-title">Nombre del sorteo</label><input id="draw-title" required maxlength="80" placeholder="Navidad en familia">
+          <label class="checkbox-label"><input id="participate" type="checkbox" checked> Yo también participo</label>
+          <button>Crear sorteo</button>
+        </form>
+      </details>
+      <p id="empty-games" class="empty" hidden>Todavía no tenés sorteos. Creá el primero o aceptá una invitación.</p>
+      <ul id="games" class="card-list"></ul>
+      <button id="refresh-dashboard" type="button" class="quiet-button">Actualizar</button>
+    </section>
+    <section id="game" hidden>
+      <a href="#" class="back-link">Mis sorteos</a>
+      <p id="game-phase" class="eyebrow"></p><h2 id="game-title"></h2><p id="game-owner" class="muted"></p>
+      <div id="my-result" class="result-card" hidden><p>Te toca regalarle a</p><h3 id="recipient"></h3><p id="recipient-username" class="muted"></p></div>
+      <p id="game-waiting"></p>
+      <h3>Participantes <span id="member-count"></span></h3><ul id="members" class="member-list"></ul>
+      <div id="organizer" hidden>
+        <div id="invite-area">
+          <h3>Invitar personas</h3>
+          <form id="invite-form"><label for="invite-target">Email o @usuario</label><input id="invite-target" required maxlength="254" placeholder="ana@mail.com o @ana" autocomplete="off"><button>Invitar</button></form>
+          <p class="muted">Podés invitar a alguien aunque todavía no tenga cuenta. Deberá ingresar con ese mismo email y aceptar.</p>
+          <label for="invitation-link">Enlace para compartir</label><input id="invitation-link" readonly><button id="copy-invitation" class="quiet-button" type="button">Copiar enlace</button>
+        </div>
+        <h3>Invitaciones</h3><p id="empty-invitations" class="muted" hidden>Todavía no invitaste a nadie.</p><ul id="invitations" class="card-list"></ul>
+        <div id="launch-area"><p id="launch-hint"></p><button id="launch" type="button">Lanzar sorteo</button></div>
+      </div>
+      <button id="refresh-game" type="button" class="quiet-button">Actualizar</button>
+    </section>
+    <p id="account-status" role="status" aria-live="polite"></p>
+    <footer id="account-footer" class="participant-footer" hidden><button id="account-signout" class="quiet-button" type="button">Salir</button></footer>
+  </main>
+</body>
+</html>

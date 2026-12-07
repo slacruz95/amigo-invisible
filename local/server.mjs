@@ -66,7 +66,7 @@ async function request(req, res) {
     const [file, type] = assets.get(path);
     return send(res, 200, readFileSync(new URL(file, import.meta.url)), type);
   }
-  if (req.method === "POST" && path === "/api/enter") {
+  if (req.method === "POST" && ["/api/enter", "/api/register"].includes(path)) {
     const body = await readJson(req, res);
     if (!body) return;
     const input = body.value;
@@ -76,9 +76,9 @@ async function request(req, res) {
     if (key === "admin1") return send(res, 200, { admin: true, token: adminToken });
     const existing = state.people.find(person => canonical(person.name) === key);
     if (existing) {
-      if (existing.token === token) return send(res, 200, { token });
-      return send(res, 409, { error: "Ese nombre ya está registrado. Usá tu enlace personal o agregá un apellido." });
+      return send(res, 200, { token: existing.token });
     }
+    if (path === "/api/enter") return send(res, 404, { error: "No encontramos ese nombre. Revisá cómo lo escribiste o elegí «Registrar un participante nuevo»." });
     if (state.people.length >= 100) return send(res, 409, { error: "El grupo llegó a 100 participantes." });
     const person = { name, token: newToken(), recipient: null };
     save({ ...state, people: [...state.people, person] });

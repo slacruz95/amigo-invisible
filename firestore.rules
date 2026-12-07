@@ -1,0 +1,8 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Cuentas, invitaciones y asignaciones solo se exponen mediante gameApi.
+    // La cola de correo solo puede ser escrita por el servidor.
+    match /{document=**} { allow read, write: if false; }
+  }
+}

@@ -84,6 +84,7 @@
       },
       "names": {
         "$key": {
+          ".read": "$key.matches(/^[a-f0-9]{64}$/)",
           ".write": "!data.exists() && newData.exists()",
           ".validate": "$key.matches(/^[a-f0-9]{64}$/) && newData.isString() && newData.val().matches(/^[a-f0-9]{64}$/) && newData.parent().parent().child('tickets').child(newData.val()).child('key').val() == $key"
         }

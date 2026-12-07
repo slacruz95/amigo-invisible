@@ -61,8 +61,8 @@ export async function api(path, token, body) {
     if (!person || await get("board/removed/" + person.key)) return null;
     return { name: person.name };
   }
-  if (path === "enter") {
-    const name = body.name.trim().replace(/\s+/gu, " ");
+  if (path === "enter" || path === "register") {
+    const name = typeof body?.name === "string" ? body.name.trim().replace(/\s+/gu, " ") : "";
     if (!name || name.length > 60) fail("Ingresá un nombre de hasta 60 caracteres.", 400);
     const canonical = name.normalize("NFC").toLocaleLowerCase("es-UY");
     if (canonical === "admin1") {
@@ -70,18 +70,19 @@ export async function api(path, token, body) {
       return { admin: true, token: true };
     }
     const key = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical))));
-    const previous = token ? await get("tickets/" + token) : null;
-    if (previous && !(await get("board/removed/" + previous.key))) {
-      if (previous.key !== key) fail(`Ya te registraste como ${previous.name}. Usá ese nombre para entrar.`, 409);
-      return { token };
+    const existing = await get("names/" + key);
+    if (existing) {
+      if (await get("board/removed/" + key)) fail("Ese participante fue eliminado. Consultá con quien organiza el sorteo.", 409);
+      return { token: existing };
     }
+    if (path === "enter") fail("No encontramos ese nombre. Revisá cómo lo escribiste o elegí «Registrar un participante nuevo».", 404);
     const personal = newToken();
     try {
       await fb.update(ref(), { ["tickets/" + personal]: { name, key }, ["names/" + key]: personal,
         ["board/roster/" + key]: name });
       return { token: personal };
     } catch {
-      fail("No pudimos registrar el nombre. Si ya te registraste, usá el mismo navegador. Si el nombre pertenece a otra persona, agregá un apellido.", 409);
+      fail("No pudimos registrar el nombre. Revisá tu conexión y volvé a intentar. Si ya te registraste, elegí «Entrar».", 409);
     }
   }
   if (path === "participant") {

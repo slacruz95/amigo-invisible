@@ -1,0 +1,36 @@
+.accounts-shell { max-width: 48rem; }
+.accounts-shell header > p:last-child { margin-bottom: 0; }
+.account-nav { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem 1.25rem; background: #fff; padding: 1rem clamp(1.25rem, 5vw, 2.75rem); border-bottom: 1px solid #d9e4dc; font-size: .875rem; }
+.account-nav a, .back-link { color: #245643; text-underline-offset: .2em; }
+#account-name { margin-left: auto; overflow-wrap: anywhere; }
+.accounts-shell label:not(:first-child) { margin-top: 1rem; }
+.accounts-shell button { min-height: 2.75rem; }
+.google-button { width: 100%; background: #fff; color: #192c26; border-color: #688577; }
+.google-button:hover { background: #edf4ed; }
+.divider { display: flex; align-items: center; gap: 1rem; color: #586b61; font-size: .875rem; }
+.divider::before, .divider::after { content: ''; height: 1px; flex: 1; background: #d9e4dc; }
+.auth-options, .section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+.section-heading h2 { margin-bottom: 0; }
+.muted { color: #586b61; font-size: .875rem; overflow-wrap: anywhere; }
+.notice { padding: 1rem; background: #f7f2de; border-radius: .6rem; font-size: .875rem; }
+.empty { padding: 1.5rem 0; color: #586b61; }
+details { padding: 1.25rem; border: 1px solid #c9d9ce; border-radius: .75rem; margin: 1.5rem 0; }
+summary { cursor: pointer; font-weight: 700; color: #245643; }
+details form { margin-top: 1rem; }
+.checkbox-label { display: flex; align-items: center; gap: .75rem; font-weight: 400; }
+.checkbox-label input { width: 1.15rem; height: 1.15rem; }
+.card-list { list-style: none; padding: 0; display: grid; gap: .85rem; }
+.card-list > li { border: 1px solid #d9e4dc; border-radius: .75rem; padding: 1rem; overflow-wrap: anywhere; }
+.card-list h3 { margin: 0 0 .4rem; }
+.card-list p { margin: .35rem 0; }
+.card-list a { display: inline-block; margin-top: .5rem; color: #245643; font-weight: 700; }
+.card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.member-list { padding-left: 1.25rem; line-height: 1.9; overflow-wrap: anywhere; }
+.result-card { padding: 1.5rem; margin: 1.5rem 0; background: #edf4ed; border-radius: .85rem; }
+.result-card p { margin: 0; }
+.result-card h3 { font-family: Georgia, serif; font-size: 2rem; margin: .5rem 0; overflow-wrap: anywhere; }
+#launch-area { border-top: 1px solid #d9e4dc; margin-top: 1.5rem; padding-top: .75rem; }
+#account-footer { padding: 0 1rem; margin-top: .5rem; }
+#account-status { overflow-wrap: anywhere; }
+#game-phase { color: #245643; }
+@media (max-width: 420px) { .account-nav { align-items: flex-start; } #account-name { margin-left: 0; width: 100%; } }
