@@ -24,7 +24,7 @@ Para verificar el ingreso desde sesiones independientes, ejecutá `node --test t
 
 ## Cuentas y múltiples sorteos (`/app/`)
 
-La nueva app convive con el sorteo familiar actual. `/` y `/inscripcion` conservan el ingreso por nombre y los datos de Realtime Database; `/app/` usa cuentas de Firebase Authentication y colecciones separadas de Firestore. No migra ni modifica las asignaciones existentes.
+Los visitantes nuevos entran a `/app/` desde `/` o `/inscripcion`. El botón del sorteo familiar aparece en navegadores con acceso familiar guardado. Esos navegadores conservan el ingreso por nombre y los datos de Realtime Database; `/app/` usa cuentas de Firebase Authentication y colecciones separadas de Firestore. No migra ni modifica las asignaciones existentes.
 
 - Ingreso con Google o email y contraseña. Por ahora **no se exige confirmar el email**. `REQUIRE_VERIFIED_EMAIL=true` permite habilitar ese control después. El formulario incluye recuperación de contraseña mediante Firebase; el correo real requiere configurar el dominio de continuación y la plantilla de Authentication.
 - Cada cuenta define un nombre visible y un `@usuario` único, y puede crear múltiples sorteos. El organizador puede elegir participar o solamente organizar.

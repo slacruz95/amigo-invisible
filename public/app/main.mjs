@@ -1,6 +1,12 @@
 import { connectAccounts, friendlyError } from "./client.mjs";
 
 const find = id => document.getElementById(id);
+try {
+  const familyAccess = localStorage.getItem("amigo-personal");
+  find("family-link").hidden = !/^[a-f0-9]{64}$/u.test(familyAccess ?? "");
+} catch {
+  // Keep the family link hidden when local storage is unavailable.
+}
 const status = find("account-status");
 const views = ["loading", "auth", "verify", "profile", "dashboard", "game"];
 let client;

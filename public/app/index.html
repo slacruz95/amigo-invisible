@@ -7,13 +7,13 @@
   <title>Mis sorteos · Amigo invisible</title>
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/app/accounts.css">
-  <script type="module" src="/app/main.mjs"></script>
+  <script type="module" src="/app/main.mjs?v=2"></script>
 </head>
 <body>
   <main class="accounts-shell">
     <header><p class="eyebrow">UN REGALO, MUCHAS SORPRESAS</p><h1>Amigo invisible</h1><p>Organizá tus sorteos y compartí la ilusión.</p></header>
     <nav class="account-nav" aria-label="Navegación principal">
-      <a href="/">Sorteo familiar actual</a>
+      <a id="family-link" href="/" hidden>Sorteo familiar actual</a>
       <a id="dashboard-link" href="#" hidden>Mis sorteos</a>
       <span id="account-name"></span>
     </nav>

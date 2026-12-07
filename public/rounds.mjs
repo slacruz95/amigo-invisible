@@ -174,6 +174,10 @@ async function load() {
     token = personalToken;
   }
   if (!route) {
+    if (!/^[a-f0-9]{64}$/u.test(personalToken ?? "")) {
+      location.replace("/app/");
+      return;
+    }
     adminToken = undefined;
     show("home");
     return;
