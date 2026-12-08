@@ -22,6 +22,16 @@ export function usernameKey(value) {
   requireValue(/^[a-z0-9_]{3,24}$/u.test(username), "invalid-argument", "El usuario debe tener entre 3 y 24 letras sin tildes, números o guion bajo.");
   return username;
 }
+export function usernameFromEmail(email) {
+  const prefix = emailAddress(email).split("@")[0].normalize("NFKD").replace(/\p{M}/gu, "");
+  const username = prefix.replace(/[^a-z0-9_]/gu, "_").slice(0, 24);
+  return username.padEnd(3, "_");
+}
+export function hasConfiguredName(profile) {
+  if (profile.nameConfigured === false) return false;
+  return typeof profile.name === "string" && profile.name.trim().length > 0 &&
+    (profile.nameConfigured === true || profile.name !== profile.username);
+}
 export function requireAccount(auth, requireVerified = false) {
   requireValue(auth?.uid && ["password", "google.com"].includes(auth.token?.firebase?.sign_in_provider), "unauthenticated", "Ingresá con Google o con email y contraseña.");
   const email = emailAddress(auth.token.email);
@@ -37,9 +47,9 @@ export function requireOpen(draw) {
 }
 export function createGame(id, owner, input, now) {
   return { id, title: text(input.title, "Nombre del sorteo", 80), ownerId: owner.uid,
-    ownerName: owner.name, phase: "open", createdAt: now,
+    ownerName: owner.name, ownerUsername: owner.username, phase: "open", createdAt: now,
     accessUids: [owner.uid], members: input.participate === false ? {} : {
-      [owner.uid]: { name: owner.name, username: owner.username },
+      [owner.uid]: { name: owner.name, username: owner.username, nameConfigured: hasConfiguredName(owner) },
     }, invitations: {}, assignments: {} };
 }
 export function invitePerson(draw, actor, target, now) {
@@ -67,8 +77,39 @@ export function answerInvitation(draw, account, profile, accept) {
   requireValue(invitation.status === "pending", "failed-precondition", "Esta invitación ya fue respondida o retirada.");
   return { ...draw,
     invitations: { ...draw.invitations, [key]: { ...invitation, status, uid: account.uid } },
-    members: accept ? { ...draw.members, [account.uid]: { name: profile.name, username: profile.username } } : draw.members,
+    members: accept ? { ...draw.members, [account.uid]: { name: profile.name, username: profile.username, nameConfigured: hasConfiguredName(profile) } } : draw.members,
     accessUids: accept ? [...new Set([...draw.accessUids, account.uid])] : draw.accessUids,
+  };
+}
+export function sharedInvitation(draw, account) {
+  requireValue(draw && draw.phase !== "deleted", "not-found", "Este sorteo ya no está disponible.");
+  const member = draw.accessUids.includes(account.uid);
+  if (!member) {
+    requireValue(draw.phase === "open", "failed-precondition", "El sorteo ya se realizó y no admite nuevos participantes.");
+    const invitation = draw.invitations[emailKey(account.email)];
+    requireValue(!["removed", "withdrawn"].includes(invitation?.status) &&
+      !Object.values(draw.invitations).some(invite => invite.uid === account.uid && invite.status === "removed"),
+      "permission-denied", "Quien organiza retiró tu acceso. Pedile una nueva invitación.");
+  }
+  return { drawId: draw.id, title: draw.title,
+    ownerName: draw.members[draw.ownerId]?.name || draw.ownerName,
+    member, pending: draw.invitations[emailKey(account.email)]?.status === "pending" };
+}
+export function joinSharedGame(draw, account, profile, now) {
+  sharedInvitation(draw, account);
+  if (Object.hasOwn(draw.members, account.uid)) return draw;
+  requireOpen(draw);
+  const key = emailKey(account.email);
+  const invitation = draw.invitations[key];
+  requireValue(invitation?.status !== "accepted" || invitation.uid === account.uid,
+    "permission-denied", "Esta invitación ya fue aceptada por otra cuenta.");
+  const otherPending = Object.values(draw.invitations).filter(invite => invite.status === "pending" && invite.key !== key).length;
+  requireValue(otherPending + Object.keys(draw.members).length < 100, "resource-exhausted", "El sorteo llegó a 100 participantes, contando las invitaciones pendientes.");
+  return { ...draw,
+    members: { ...draw.members, [account.uid]: { name: profile.name, username: profile.username, nameConfigured: hasConfiguredName(profile) } },
+    accessUids: [...new Set([...draw.accessUids, account.uid])],
+    invitations: { ...draw.invitations, [key]: { ...invitation, key, email: account.email,
+      username: profile.username, status: "accepted", uid: account.uid, createdAt: invitation?.createdAt ?? now, source: invitation?.source ?? "link" } },
   };
 }
 export function withdrawInvitation(draw, actor, key) {
@@ -83,6 +124,7 @@ export function launchGame(draw, actor, now) {
   requireValue(!Object.values(draw.invitations).some(invite => invite.status === "pending"), "failed-precondition", "Todavía hay invitaciones pendientes. Esperá sus respuestas o retiralas antes de lanzar.");
   const participants = Object.keys(draw.members);
   requireValue(participants.length >= 2 && participants.length <= 100, "failed-precondition", "Necesitás entre 2 y 100 participantes confirmados.");
+  requireValue(Object.values(draw.members).every(hasConfiguredName), "failed-precondition", "Hay participantes que todavía deben configurar su nombre antes de sortear.");
   // Rechazar las autoasignaciones conserva una distribución uniforme.
   let recipients;
   do {
@@ -119,10 +161,11 @@ export function gameView(draw, uid, delivery = {}) {
   requireValue(draw.accessUids.includes(uid), "permission-denied", "No participás en este sorteo.");
   const owner = draw.ownerId === uid;
   const recipient = draw.assignments[uid];
-  return { id: draw.id, title: draw.title, ownerName: draw.ownerName, isOwner: owner,
+  return { id: draw.id, title: draw.title, ownerName: draw.members[draw.ownerId]?.name || draw.ownerName, isOwner: owner,
     phase: draw.phase, createdAt: draw.createdAt, drawnAt: draw.drawnAt ?? null,
-    members: Object.entries(draw.members).map(([memberUid, member]) => ({ ...member, ...(owner ? { uid: memberUid } : {}) })), participating: Boolean(draw.members[uid]),
+    members: Object.entries(draw.members).map(([memberUid, member]) => ({ ...member, nameConfigured: hasConfiguredName(member), ...(owner ? { uid: memberUid } : {}) })), participating: Boolean(draw.members[uid]),
     wasReset: draw.phase === "open" && Boolean(draw.resetAt),
+    missingNames: Object.values(draw.members).filter(member => !hasConfiguredName(member)).length,
     recipient: recipient ? draw.members[recipient] : null,
     pending: Object.values(draw.invitations).filter(invite => invite.status === "pending").length,
     invitations: owner ? Object.values(draw.invitations).map(invite => ({ ...invite,

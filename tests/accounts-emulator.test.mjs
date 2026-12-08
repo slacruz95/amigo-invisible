@@ -9,8 +9,8 @@ const authUrl = "http://127.0.0.1:9099";
 const functionUrl = `http://127.0.0.1:5002/${project}/us-central1/gameApi`;
 test("cuentas, permisos, invitaciones y sorteo con Firebase emulado", { skip: !process.env.FIRESTORE_EMULATOR_HOST }, async t => {
   const suffix = randomUUID().slice(0, 8);
-  async function signup(name) {
-    const email = `${name}-${suffix}@example.com`;
+  async function signup(name, domain = "example.com") {
+    const email = `${name}-${suffix}@${domain}`;
     const response = await fetch(`${authUrl}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password: "local-test-password", returnSecureToken: true }),
@@ -28,6 +28,26 @@ test("cuentas, permisos, invitaciones y sorteo con Firebase emulado", { skip: !p
   const owner = await signup("owner");
   const other = await signup("other");
   const user = name => `${name}_${suffix}`;
+  await t.test("el usuario se crea automáticamente y mantiene unicidad entre dominios", async () => {
+    const first = await signup("automatic");
+    const second = await signup("automatic", "other.example.com");
+    const result = await call(first, "ensureProfile");
+    assert.ok(result.result.profile.username.startsWith("automatic_"));
+    assert.equal(result.result.profile.name, "");
+    assert.equal(result.result.profile.needsName, true);
+    assert.equal((await call(first, "create", { requestId: randomUUID(), title: "Sin nombre" })).error.status, "FAILED_PRECONDITION");
+    assert.equal((await call(first, "setName", { name: "  " })).error.status, "INVALID_ARGUMENT");
+    const configured = (await call(first, "setName", { name: "  Ana   María  " })).result.profile;
+    assert.equal(configured.name, "Ana María");
+    assert.equal(configured.needsName, false);
+    assert.equal(configured.username, result.result.profile.username);
+    assert.equal((await call(first, "ensureProfile")).result.profile.username, result.result.profile.username);
+    const collision = (await call(second, "ensureProfile")).result.profile;
+    assert.equal(collision.username, result.result.profile.username.slice(0, 22) + "_2");
+    const concurrent = await signup("concurrent");
+    const attempts = await Promise.all([call(concurrent, "ensureProfile"), call(concurrent, "ensureProfile")]);
+    assert.equal(attempts[0].result.profile.username, attempts[1].result.profile.username);
+  });
   await t.test("registro sin confirmar email y username único", async () => {
     assert.equal((await call(owner, "session")).result.profile, null);
     assert.ok((await call(owner, "saveProfile", { name: "Ana", username: user("ana") })).result.profile);
@@ -129,6 +149,39 @@ test("cuentas, permisos, invitaciones y sorteo con Firebase emulado", { skip: !p
       body: JSON.stringify({ requestType: "PASSWORD_RESET", email: owner.email }),
     });
     assert.equal(response.status, 200);
+  });
+  await t.test("un enlace general permite aceptar con un email no invitado previamente", async () => {
+    const newcomer = await signup("shared-link");
+    await call(newcomer, "ensureProfile");
+    const id = (await call(owner, "create", { requestId: randomUUID(), title: "Enlace familiar" })).result.id;
+    assert.equal((await call(newcomer, "notifications")).result.invitations.length, 0);
+    assert.equal((await call(newcomer, "details", { drawId: id })).error.status, "PERMISSION_DENIED");
+    const preview = (await call(newcomer, "sharedInvitation", { drawId: id })).result;
+    assert.equal(preview.title, "Enlace familiar");
+    assert.equal(preview.member, false);
+    assert.equal(preview.members, undefined);
+    assert.equal((await call(null, "joinShared", { drawId: id })).error.status, "UNAUTHENTICATED");
+    assert.equal((await call(newcomer, "joinShared", { drawId: id })).error.status, "FAILED_PRECONDITION");
+    await call(newcomer, "setName", { name: "Invitada" });
+    const responses = await Promise.all([call(newcomer, "joinShared", { drawId: id }), call(newcomer, "joinShared", { drawId: id })]);
+    assert.ok(responses.every(response => response.result.accepted));
+    assert.equal((await call(owner, "details", { drawId: id })).result.members.length, 2);
+    await call(owner, "removeMember", { drawId: id, uid: newcomer.localId, expectedPhase: "open" });
+    assert.equal((await call(newcomer, "joinShared", { drawId: id })).error.status, "PERMISSION_DENIED");
+    await call(owner, "invite", { drawId: id, target: newcomer.email });
+    assert.equal((await call(newcomer, "joinShared", { drawId: id })).result.accepted, true);
+    assert.equal((await call(newcomer, "notifications")).result.invitations.length, 0);
+    await call(owner, "launch", { drawId: id });
+    const originalRecipient = (await call(owner, "details", { drawId: id })).result.recipient.username;
+    await call(newcomer, "setName", { name: "Florencia" });
+    const renamed = (await call(owner, "details", { drawId: id })).result;
+    assert.equal(renamed.phase, "drawn");
+    assert.equal(renamed.recipient.name, "Florencia");
+    assert.equal(renamed.recipient.username, originalRecipient);
+    assert.equal((await call(other, "sharedInvitation", { drawId: id })).error.status, "FAILED_PRECONDITION");
+    assert.equal((await call(other, "joinShared", { drawId: id })).error.status, "FAILED_PRECONDITION");
+    await call(owner, "delete", { drawId: id });
+    assert.equal((await call(newcomer, "sharedInvitation", { drawId: id })).error.status, "NOT_FOUND");
   });
   await t.test("cola real de invitaciones preparada sin fingir entrega ni duplicar envíos", async () => {
     const require = createRequire(new URL("../functions/package.json", import.meta.url));

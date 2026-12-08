@@ -6,8 +6,8 @@
   <meta name="referrer" content="no-referrer">
   <title>Mis sorteos · Amigo invisible</title>
   <link rel="stylesheet" href="/styles.css">
-  <link rel="stylesheet" href="/app/accounts.css">
-  <script type="module" src="/app/main.mjs?v=2"></script>
+  <link rel="stylesheet" href="/app/accounts.css?v=5">
+  <script type="module" src="/app/main.mjs?v=7"></script>
 </head>
 <body>
   <main class="accounts-shell">
@@ -25,18 +25,26 @@
     <section id="loading"><p>Cargando tus sorteos…</p><button id="retry-account" type="button" class="secondary" hidden>Volver a intentar</button></section>
     <section id="auth" hidden>
       <h2 id="auth-title">Entrá a tus sorteos</h2>
-      <p id="auth-invitation-hint" class="muted" hidden>Ingresá o creá una cuenta con el email invitado para aceptar.</p>
+      <p id="auth-invitation-hint" class="muted" hidden>Ingresá con Google o con tu email para sumarte al sorteo.</p>
       <button id="google" type="button" class="google-button">Continuar con Google</button>
       <p class="divider">o con tu email</p>
       <form id="auth-form">
         <label for="email">Email</label><input id="email" type="email" required maxlength="254" autocomplete="email">
         <label for="password">Contraseña</label><input id="password" type="password" required minlength="6" autocomplete="current-password">
-        <button id="auth-submit">Entrar</button>
+        <button id="auth-submit">Continuar</button>
       </form>
       <div class="auth-options">
-        <button id="toggle-auth" class="quiet-button" type="button">Crear una cuenta</button>
         <button id="reset-password" class="quiet-button" type="button">Olvidé mi contraseña</button>
       </div>
+    </section>
+    <section id="name-setup" hidden>
+      <h2>¿Cómo te llamás?</h2>
+      <p class="muted">Así vas a aparecer en los sorteos.</p>
+      <form id="name-form">
+        <label for="display-name">Tu nombre</label><input id="display-name" required maxlength="60" autocomplete="given-name">
+        <button>Guardar y continuar</button>
+      </form>
+      <a id="name-back" href="#" class="invitation-back">Volver</a>
     </section>
     <section id="invitation" hidden>
       <p class="badge">Invitación</p>
@@ -59,17 +67,8 @@
       <button id="check-verification" type="button">Ya lo confirmé</button>
       <button id="resend-verification" class="secondary" type="button">Reenviar confirmación</button>
     </section>
-    <section id="profile" hidden>
-      <h2>Tu perfil</h2>
-      <form id="profile-form">
-        <label for="display-name">Tu nombre</label><input id="display-name" required maxlength="60" autocomplete="name">
-        <label for="username">Nombre de usuario</label><input id="username" required minlength="3" maxlength="24" pattern="[a-zA-Z0-9_]{3,24}" autocomplete="username" aria-describedby="username-hint">
-        <p id="username-hint" class="muted">Para recibir invitaciones. De 3 a 24 letras, números o guion bajo, sin tildes.</p>
-        <button>Guardar y continuar</button>
-      </form>
-    </section>
     <section id="dashboard" hidden>
-      <div class="section-heading"><h2>Mis sorteos</h2><span id="my-username" class="muted"></span></div>
+      <div class="section-heading"><h2>Mis sorteos</h2></div>
       <div id="inbox-area" hidden><h3>Te invitaron</h3><ul id="inbox" class="card-list"></ul></div>
       <details id="create-area" class="create-panel"><summary>Nuevo sorteo</summary>
         <form id="create-form">
@@ -84,19 +83,25 @@
     </section>
     <section id="game" hidden>
       <div class="game-heading"><h2 id="game-title"></h2><p id="game-owner" class="muted"></p></div>
-      <div id="my-result" class="result-card" hidden><p>Te toca regalarle a</p><h3 id="recipient"></h3><p id="recipient-username" class="muted"></p></div>
-      <p id="game-waiting"></p>
-      <h3>Participantes <span id="member-count"></span></h3><ul id="members" class="member-list"></ul>
-      <div id="organizer" hidden>
-        <div id="invite-area">
-          <h3>Sumá a tu gente</h3>
-          <form id="invite-form"><label for="invite-target">Email o @usuario</label><input id="invite-target" required maxlength="254" placeholder="ana@mail.com o @ana" autocomplete="off"><button>Invitar</button></form>
-          <p id="mail-notice" class="muted" hidden>Por ahora, avisales con el enlace: no se envían emails.</p>
-          <details class="share-panel"><summary>Compartir enlace</summary><label for="invitation-link">Enlace del sorteo</label><input id="invitation-link" readonly><button id="copy-invitation" class="quiet-button" type="button">Copiar enlace</button><p class="muted">Solo pueden aceptar las personas invitadas, con el mismo email.</p></details>
+      <div class="draw-layout">
+        <div class="draw-result-panel" aria-label="Tu amigo invisible">
+          <div id="my-result" class="result-card" hidden><p>Te toca regalarle a</p><h3 id="recipient"></h3></div>
+          <div id="result-waiting" class="result-card result-pending"><p>Tu amigo invisible</p><p id="game-waiting"></p></div>
         </div>
-        <div id="pending-invitations"><h3>Invitaciones</h3><ul id="invitations" class="card-list"></ul></div>
-        <div id="launch-area"><p id="launch-hint"></p><button id="launch" type="button">Lanzar sorteo</button></div>
-        <div class="delete-game-area"><button id="delete-game" type="button" class="quiet-button danger-button">Eliminar sorteo</button></div>
+        <aside class="draw-management" aria-labelledby="management-title">
+          <h3 id="management-title">Organizar sorteo</h3>
+          <div class="management-group"><h4>Participantes <span id="member-count"></span></h4><ul id="members" class="member-list"></ul></div>
+          <div id="organizer" hidden>
+            <div id="invite-area" class="management-group">
+              <div class="invite-heading"><h4>Invitar</h4><button id="copy-invitation" class="quiet-button" type="button">Copiar enlace</button></div>
+              <form id="invite-form"><label for="invite-target">Email o @usuario</label><input id="invite-target" required maxlength="254" placeholder="ana@mail.com o @ana" autocomplete="off"><button>Invitar</button></form>
+              <p id="mail-notice" class="muted" hidden>Compartí el enlace para avisarles. No se envían emails.</p>
+            </div>
+            <div id="pending-invitations" class="management-group"><h4>Invitaciones</h4><ul id="invitations" class="card-list"></ul></div>
+            <div id="launch-area"><p id="launch-hint"></p><button id="launch" type="button">Lanzar sorteo</button></div>
+            <details class="management-options"><summary>Más opciones</summary><label for="invitation-link">Enlace del sorteo</label><input id="invitation-link" readonly><p class="muted">Quien tenga el enlace puede sumarse mientras el sorteo esté abierto.</p><button id="delete-game" type="button" class="quiet-button danger-button">Eliminar sorteo</button></details>
+          </div>
+        </aside>
       </div>
       <div class="game-footer"><a href="#" class="game-back" aria-label="Volver a la lista de sorteos"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m14 6-6 6 6 6M8 12h12"/></svg>Volver</a><button id="refresh-game" type="button" class="quiet-button">Actualizar</button></div>
     </section>

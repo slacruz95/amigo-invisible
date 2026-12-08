@@ -21,8 +21,10 @@ export async function connectAccounts() {
 
 export function friendlyError(error) {
   const messages = {
-    "auth/invalid-credential": "Revisá el email y la contraseña.",
-    "auth/email-already-in-use": "Ese email ya tiene cuenta. Elegí Entrar o recuperá tu contraseña.",
+    "auth/invalid-credential": "Revisá la contraseña o continuá con Google si usaste ese método.",
+    "auth/user-not-found": "Revisá la contraseña o continuá con Google si usaste ese método.",
+    "auth/wrong-password": "Revisá la contraseña o recuperala desde «Olvidé mi contraseña».",
+    "auth/email-already-in-use": "Revisá la contraseña o continuá con Google si usaste ese método.",
     "auth/weak-password": "Usá una contraseña de al menos 6 caracteres.",
     "auth/invalid-email": "Revisá el email.",
     "auth/too-many-requests": "Hubo muchos intentos. Esperá unos minutos y volvé a intentar.",
@@ -34,4 +36,18 @@ export function friendlyError(error) {
     "functions/unavailable": "No pudimos conectar con los sorteos. Volvé a intentar en unos minutos.",
   };
   return messages[error.code] ?? error.message ?? "No pudimos completar la operación.";
+}
+
+export async function continueWithEmail(client, email, password) {
+  try {
+    return await client.signInWithEmailAndPassword(client.auth, email, password);
+  } catch (loginError) {
+    if (!["auth/user-not-found", "auth/invalid-credential"].includes(loginError.code)) throw loginError;
+    try {
+      return await client.createUserWithEmailAndPassword(client.auth, email, password);
+    } catch (registrationError) {
+      if (registrationError.code === "auth/email-already-in-use") throw loginError;
+      throw registrationError;
+    }
+  }
 }

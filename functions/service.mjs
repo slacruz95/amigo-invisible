@@ -1,5 +1,5 @@
 import { GameError, requireValue, requireAccount, text, emailAddress, emailKey, usernameKey,
-  createGame, invitePerson, answerInvitation, withdrawInvitation, launchGame, gameView, removeMember } from "./domain.mjs";
+  createGame, invitePerson, answerInvitation, withdrawInvitation, launchGame, gameView, removeMember, usernameFromEmail, sharedInvitation, joinSharedGame, hasConfiguredName } from "./domain.mjs";
 
 const escapeHtml = value => value.replace(/[&<>"']/gu, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 const validId = value => { requireValue(typeof value === "string" && /^[a-zA-Z0-9_-]{1,100}$/u.test(value), "invalid-argument", "Sorteo inválido."); return value; };
@@ -10,6 +10,26 @@ export function createService(db, { origin = "https://amigo-invisible-b52dd.web.
   const games = db.collection("accountDraws");
   const invitations = db.collection("accountInvitations");
   const mail = db.collection("mail");
+  const visibleProfile = profile => ({ ...profile, needsName: !hasConfiguredName(profile) });
+  function requireName(profile) {
+    requireValue(hasConfiguredName(profile), "failed-precondition", "Escribí tu nombre para continuar.");
+  }
+  async function syncName(account) {
+    const joined = await games.where("accessUids", "array-contains", account.uid).get();
+    await Promise.all(joined.docs.map(doc => db.runTransaction(async tx => {
+      const [gameSnapshot, profileSnapshot] = await Promise.all([tx.get(doc.ref), tx.get(users.doc(account.uid))]);
+      const draw = gameSnapshot.data();
+      const profile = profileSnapshot.data();
+      if (!draw || draw.phase === "deleted" || !profile || !hasConfiguredName(profile)) return;
+      const updates = {};
+      if (Object.hasOwn(draw.members, account.uid) &&
+          (draw.members[account.uid].name !== profile.name || draw.members[account.uid].nameConfigured !== true)) {
+        updates.members = { ...draw.members, [account.uid]: { ...draw.members[account.uid], name: profile.name, nameConfigured: true } };
+      }
+      if (draw.ownerId === account.uid && draw.ownerName !== profile.name) updates.ownerName = profile.name;
+      if (Object.keys(updates).length) tx.update(doc.ref, updates);
+    })));
+  }
   async function pendingInvitations(account) {
     const snapshot = await invitations.where("key", "==", emailKey(account.email)).get();
     return snapshot.docs.map(doc => doc.data()).filter(invite => invite.status === "pending");
@@ -21,8 +41,28 @@ export function createService(db, { origin = "https://amigo-invisible-b52dd.web.
     // Se conserva el email actual de Auth como fuente de verdad.
     return { ...profile, email: account.email };
   }
+  async function ensureProfile(account) {
+    return db.runTransaction(async tx => {
+      const ref = users.doc(account.uid);
+      const existing = await tx.get(ref);
+      if (existing.exists) return { ...existing.data(), email: account.email };
+      const base = usernameFromEmail(account.email);
+      for (let index = 0; index < 100; index++) {
+        const suffix = index ? `_${index + 1}` : "";
+        const username = base.slice(0, 24 - suffix.length) + suffix;
+        const handleRef = handles.doc(username);
+        const handle = await tx.get(handleRef);
+        if (handle.exists && handle.data().uid !== account.uid) continue;
+        const profile = { uid: account.uid, name: "", nameConfigured: false, username, email: account.email, createdAt: Date.now() };
+        tx.set(handleRef, { uid: account.uid });
+        tx.set(ref, profile);
+        return profile;
+      }
+      throw new GameError("resource-exhausted", "No pudimos asignar tu usuario. Consultá con quien administra la app.");
+    });
+  }
   function invitationRecord(draw, invitation) {
-    return { ...invitation, drawId: draw.id, title: draw.title, ownerName: draw.ownerName, ownerId: draw.ownerId };
+    return { ...invitation, drawId: draw.id, title: draw.title, ownerName: draw.members[draw.ownerId]?.name || draw.ownerName, ownerId: draw.ownerId };
   }
   function mailRecord(draw, invitation) {
     const url = `${origin}/app/#invitacion/${draw.id}`;
@@ -45,6 +85,21 @@ export function createService(db, { origin = "https://amigo-invisible-b52dd.web.
   return async function execute(action, input, auth) {
     const account = requireAccount(auth, requireVerified);
     input ??= {};
+    if (action === "ensureProfile") {
+      const profile = await ensureProfile(account);
+      if (hasConfiguredName(profile)) await syncName(account);
+      return { profile: visibleProfile(profile), mailEnabled, requireVerified };
+    }
+    if (action === "setName") {
+      const name = text(input.name, "Tu nombre");
+      await db.runTransaction(async tx => {
+        const previous = await tx.get(users.doc(account.uid));
+        requireValue(previous.exists, "failed-precondition", "Volvé a ingresar para configurar tu nombre.");
+        tx.update(previous.ref, { name, nameConfigured: true });
+      });
+      await syncName(account);
+      return { profile: visibleProfile(await profileFor(account)) };
+    }
     if (action === "saveProfile") {
       const name = text(input.name, "Tu nombre");
       const username = usernameKey(input.username);
@@ -53,7 +108,7 @@ export function createService(db, { origin = "https://amigo-invisible-b52dd.web.
         requireValue(!handle.exists || handle.data().uid === account.uid, "already-exists", "Ese nombre de usuario ya está ocupado.");
         requireValue(!existing.exists || existing.data().username === username, "failed-precondition", "El nombre de usuario ya está definido para esta cuenta.");
         tx.set(handles.doc(username), { uid: account.uid });
-        tx.set(users.doc(account.uid), { uid: account.uid, name, username, email: account.email, createdAt: existing.data()?.createdAt ?? Date.now() });
+        tx.set(users.doc(account.uid), { uid: account.uid, name, nameConfigured: true, username, email: account.email, createdAt: existing.data()?.createdAt ?? Date.now() });
       });
       return { profile: await profileFor(account) };
     }
@@ -72,6 +127,7 @@ export function createService(db, { origin = "https://amigo-invisible-b52dd.web.
         invitations: pending, mailEnabled };
     }
     if (action === "create") {
+      requireName(profile);
       validId(input.requestId);
       const ref = games.doc(`${account.uid}_${input.requestId}`);
       await db.runTransaction(async tx => {
@@ -82,6 +138,20 @@ export function createService(db, { origin = "https://amigo-invisible-b52dd.web.
       return { id: ref.id };
     }
     const ref = games.doc(validId(input.drawId));
+    if (action === "sharedInvitation") {
+      return sharedInvitation((await ref.get()).data(), account);
+    }
+    if (action === "joinShared") {
+      requireName(profile);
+      await db.runTransaction(async tx => {
+        const previous = await tx.get(ref);
+        const draw = joinSharedGame(previous.data(), account, profile, Date.now());
+        tx.set(ref, draw);
+        const invitation = draw.invitations[emailKey(account.email)];
+        if (invitation) tx.set(invitations.doc(`${ref.id}_${invitation.key}`), invitationRecord(draw, invitation));
+      });
+      return { accepted: true };
+    }
     if (action === "delete") {
       await db.runTransaction(async tx => {
         const previous = await tx.get(ref);
@@ -154,6 +224,7 @@ export function createService(db, { origin = "https://amigo-invisible-b52dd.web.
     }
     if (action === "answer") {
       requireValue(typeof input.accept === "boolean", "invalid-argument", "Elegí aceptar o rechazar.");
+      if (input.accept) requireName(profile);
       await db.runTransaction(async tx => {
         const previous = await tx.get(ref);
         const draw = answerInvitation(previous.data(), account, profile, input.accept);
@@ -189,6 +260,7 @@ export function createService(db, { origin = "https://amigo-invisible-b52dd.web.
       return { queued: true };
     }
     if (action === "launch") {
+      requireName(profile);
       await db.runTransaction(async tx => {
         const previous = await tx.get(ref);
         const draw = previous.data();

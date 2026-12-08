@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { requireAccount, emailKey, usernameKey, createGame, invitePerson, answerInvitation,
-  withdrawInvitation, launchGame, gameView, removeMember } from "../functions/domain.mjs";
+  withdrawInvitation, launchGame, gameView, removeMember, usernameFromEmail, sharedInvitation, joinSharedGame, hasConfiguredName } from "../functions/domain.mjs";
 
 const owner = { uid: "owner", name: "Ana", username: "ana", email: "ana@example.com" };
 const guest = { uid: "guest", name: "Ana", username: "otra_ana", email: "guest@example.com" };
@@ -11,6 +11,28 @@ const game = () => createGame("game-one", owner, { title: "Navidad" }, 1);
 const invited = () => invitePerson(game(), owner.uid, guest, 2).draw;
 const joined = () => answerInvitation(invited(), guest, guest, true);
 const fails = (fn, code) => assert.throws(fn, error => error.code === code);
+
+test("las cuentas anteriores distinguen nombres elegidos de usuarios automáticos", () => {
+  assert.equal(hasConfiguredName({ name: "ana", username: "ana" }), false);
+  assert.equal(hasConfiguredName({ name: "Ana", username: "ana" }), true);
+  assert.equal(hasConfiguredName({ name: "ana", username: "ana", nameConfigured: true }), true);
+  assert.equal(hasConfiguredName({ name: "Ana", username: "ana", nameConfigured: false }), false);
+  assert.equal(hasConfiguredName({ name: "", username: "ana" }), false);
+});
+
+test("no se puede lanzar con un participante que aún no eligió nombre", () => {
+  const draw = joined();
+  draw.members[guest.uid] = { name: guest.username, username: guest.username };
+  assert.equal(gameView(draw, owner.uid).missingNames, 1);
+  fails(() => launchGame(draw, owner.uid, 3), "failed-precondition");
+});
+
+test("el usuario automático se obtiene del correo y cumple el formato del sistema", () => {
+  assert.equal(usernameFromEmail("Seba95@example.com"), "seba95");
+  assert.equal(usernameFromEmail("ana.perez@example.com"), "ana_perez");
+  assert.equal(usernameKey(usernameFromEmail("a@example.com")), "a__");
+  assert.equal(usernameFromEmail("unusuarioextremadamentelargo@example.com").length, 24);
+});
 
 test("cuentas reales sin confirmación obligatoria por ahora", () => {
   assert.deepEqual(requireAccount(account(owner)), { uid: "owner", email: owner.email });
@@ -27,7 +49,7 @@ test("cada usuario puede crear varios sorteos independientes", () => {
   assert.equal(first.ownerId, owner.uid);
   assert.equal(second.ownerId, guest.uid);
   assert.deepEqual(second.members, {});
-  assert.deepEqual(first.members[owner.uid], { name: owner.name, username: owner.username });
+  assert.deepEqual(first.members[owner.uid], { name: owner.name, username: owner.username, nameConfigured: true });
 });
 test("usuarios únicos canónicos y emails independientes del nombre", () => {
   assert.equal(usernameKey(" @ANA_95 "), "ana_95");
@@ -135,4 +157,38 @@ test("un sorteo eliminado no se puede leer ni modificar", () => {
   fails(() => gameView(deleted, owner.uid), "not-found");
   fails(() => invitePerson(deleted, owner.uid, guest, 8), "not-found");
   fails(() => removeMember(deleted, owner.uid, guest.uid, "open", 8), "not-found");
+});
+test("el enlace permite sumarse sin una invitación previa por email", () => {
+  const preview = sharedInvitation(game(), guest);
+  assert.equal(preview.title, "Navidad");
+  assert.equal(preview.member, false);
+  assert.equal(preview.pending, false);
+  assert.equal(preview.members, undefined);
+  assert.equal(preview.assignments, undefined);
+  const joined = joinSharedGame(game(), guest, guest, 2);
+  assert.ok(joined.members[guest.uid]);
+  assert.equal(joined.invitations[emailKey(guest.email)].status, "accepted");
+  assert.deepEqual(joinSharedGame(joined, guest, guest, 3), joined);
+});
+test("el enlace no permite volver a entrar después de ser quitado", () => {
+  const removed = removeMember(joined(), owner.uid, guest.uid, "open", 3);
+  fails(() => sharedInvitation(removed, guest), "permission-denied");
+  fails(() => joinSharedGame(removed, guest, guest, 4), "permission-denied");
+  const reinvited = invitePerson(removed, owner.uid, guest, 5).draw;
+  assert.ok(joinSharedGame(reinvited, guest, guest, 6).members[guest.uid]);
+});
+test("el enlace no agrega personas a un sorteo realizado o eliminado", () => {
+  const stranger = { uid: "stranger", email: "stranger@example.com", name: "Otro", username: "otro" };
+  const drawn = launchGame(joined(), owner.uid, 3);
+  fails(() => joinSharedGame(drawn, stranger, stranger, 4), "failed-precondition");
+  assert.equal(sharedInvitation(drawn, guest).member, true);
+  fails(() => sharedInvitation({ phase: "deleted" }, guest), "not-found");
+});
+test("el enlace respeta el límite de participantes y consume una invitación reservada", () => {
+  const full = game();
+  for (let i = 0; i < 99; i++) full.members[`uid${i}`] = { name: "Invitado", username: `user${i}` };
+  fails(() => joinSharedGame(full, guest, guest, 2), "resource-exhausted");
+  delete full.members.uid98;
+  const reserved = invitePerson(full, owner.uid, guest, 2).draw;
+  assert.equal(Object.keys(joinSharedGame(reserved, guest, guest, 3).members).length, 100);
 });
