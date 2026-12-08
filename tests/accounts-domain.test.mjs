@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { requireAccount, emailKey, usernameKey, createGame, invitePerson, answerInvitation,
-  withdrawInvitation, launchGame, gameView } from "../functions/domain.mjs";
+  withdrawInvitation, launchGame, gameView, removeMember } from "../functions/domain.mjs";
 
 const owner = { uid: "owner", name: "Ana", username: "ana", email: "ana@example.com" };
 const guest = { uid: "guest", name: "Ana", username: "otra_ana", email: "guest@example.com" };
@@ -102,4 +102,37 @@ test("nadie se saca a sí mismo y todos reciben una asignación distinta", () =>
   assert.equal(new Set(Object.values(launched.assignments)).size, 31);
   assert.ok(Object.entries(launched.assignments).every(([uid, recipient]) => uid !== recipient));
   assert.equal(game().phase, "open");
+});
+test("quitar un participante revoca el acceso y permite volver a invitarlo", () => {
+  const original = joined();
+  const removed = removeMember(original, owner.uid, guest.uid, "open", 5);
+  assert.equal(removed.members[guest.uid], undefined);
+  assert.equal(removed.invitations[emailKey(guest.email)].status, "removed");
+  fails(() => gameView(removed, guest.uid), "permission-denied");
+  assert.equal(invitePerson(removed, owner.uid, guest, 6).invitation.status, "pending");
+  assert.ok(original.members[guest.uid]);
+  assert.deepEqual(removeMember(removed, owner.uid, guest.uid, "open", 6), removed);
+});
+test("solo el dueño puede quitar y conserva su administración si deja de participar", () => {
+  fails(() => removeMember(joined(), guest.uid, owner.uid, "open", 5), "permission-denied");
+  const removed = removeMember(joined(), owner.uid, owner.uid, "open", 5);
+  assert.equal(removed.members[owner.uid], undefined);
+  assert.ok(removed.accessUids.includes(owner.uid));
+  assert.equal(gameView(removed, owner.uid).isOwner, true);
+});
+test("quitar después del sorteo requiere reconocer la fase y anula todas las asignaciones", () => {
+  const drawn = launchGame(joined(), owner.uid, 5);
+  fails(() => removeMember(drawn, owner.uid, guest.uid, "open", 6), "failed-precondition");
+  const removed = removeMember(drawn, owner.uid, guest.uid, "drawn", 6);
+  assert.equal(removed.phase, "open");
+  assert.equal(removed.drawnAt, undefined);
+  assert.deepEqual(removed.assignments, {});
+  assert.equal(gameView(removed, owner.uid).recipient, null);
+  assert.equal(gameView(removed, owner.uid).wasReset, true);
+});
+test("un sorteo eliminado no se puede leer ni modificar", () => {
+  const deleted = { id: "game-one", ownerId: owner.uid, phase: "deleted", deletedAt: 7 };
+  fails(() => gameView(deleted, owner.uid), "not-found");
+  fails(() => invitePerson(deleted, owner.uid, guest, 8), "not-found");
+  fails(() => removeMember(deleted, owner.uid, guest.uid, "open", 8), "not-found");
 });

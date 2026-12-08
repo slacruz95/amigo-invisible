@@ -91,6 +91,38 @@ test("cuentas, permisos, invitaciones y sorteo con Firebase emulado", { skip: !p
     const response = await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${project}/databases/(default)/documents/accountDraws/${drawId}`);
     assert.equal(response.status, 403);
   });
+  await t.test("quitar participantes valida al dueño y protege el sorteo frente a pantallas desactualizadas", async () => {
+    const id = (await call(owner, "create", { requestId: randomUUID(), title: "Quitar participantes" })).result.id;
+    await call(owner, "invite", { drawId: id, target: other.email });
+    await call(other, "answer", { drawId: id, accept: true });
+    assert.equal((await call(other, "removeMember", { drawId: id, uid: owner.localId, expectedPhase: "open" })).error.status, "PERMISSION_DENIED");
+    assert.equal((await call(owner, "removeMember", { drawId: id, uid: other.localId, expectedPhase: "open" })).result.removed, true);
+    assert.equal((await call(other, "details", { drawId: id })).error.status, "PERMISSION_DENIED");
+    await call(owner, "invite", { drawId: id, target: other.email });
+    await call(other, "answer", { drawId: id, accept: true });
+    await call(owner, "launch", { drawId: id });
+    assert.equal((await call(owner, "removeMember", { drawId: id, uid: other.localId, expectedPhase: "open" })).error.status, "FAILED_PRECONDITION");
+    assert.equal((await call(owner, "details", { drawId: id })).result.phase, "drawn");
+    assert.equal((await call(owner, "removeMember", { drawId: id, uid: other.localId, expectedPhase: "drawn" })).result.reset, true);
+    const game = (await call(owner, "details", { drawId: id })).result;
+    assert.equal(game.phase, "open");
+    assert.equal(game.wasReset, true);
+    assert.equal(game.recipient, null);
+    assert.equal(game.members.length, 1);
+  });
+  await t.test("eliminar quita el sorteo y sus invitaciones sin afectar otros sorteos", async () => {
+    const id = (await call(owner, "create", { requestId: randomUUID(), title: "Eliminar sorteo" })).result.id;
+    await call(owner, "invite", { drawId: id, target: future.email });
+    assert.ok((await call(future, "notifications")).result.invitations.some(invite => invite.drawId === id));
+    assert.equal((await call(other, "delete", { drawId: id })).error.status, "PERMISSION_DENIED");
+    assert.equal((await call(owner, "delete", { drawId: id })).result.deleted, true);
+    assert.equal((await call(owner, "delete", { drawId: id })).result.deleted, true);
+    assert.equal((await call(owner, "details", { drawId: id })).error.status, "NOT_FOUND");
+    assert.ok(!(await call(owner, "dashboard")).result.games.some(game => game.id === id));
+    assert.ok(!(await call(future, "notifications")).result.invitations.some(invite => invite.drawId === id));
+    assert.equal((await call(future, "answer", { drawId: id, accept: true })).error.status, "FAILED_PRECONDITION");
+    assert.equal((await call(owner, "details", { drawId })).result.phase, "drawn");
+  });
   await t.test("el correo de recuperación se genera con Firebase Auth", async () => {
     const response = await fetch(`${authUrl}/identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=demo-key`, {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -125,6 +157,13 @@ test("cuentas, permisos, invitaciones y sorteo con Firebase emulado", { skip: !p
       await outbox.update({ createdAt: Date.now() - 61000 });
       await service("resend", { drawId: created.id, key: view.invitations[0].key }, auth);
       assert.equal((await outbox.get()).data().delivery, undefined);
+      assert.equal((await service("delete", { drawId: created.id }, auth)).deleted, true);
+      assert.equal((await outbox.get()).exists, false);
+      assert.equal((await db.collection("accountInvitations").where("drawId", "==", created.id).get()).size, 0);
+      const deleted = (await db.collection("accountDraws").doc(created.id).get()).data();
+      assert.equal(deleted.phase, "deleted");
+      assert.equal(deleted.assignments, undefined);
+      assert.equal(deleted.members, undefined);
     } finally { await deleteApp(app); }
   });
 });

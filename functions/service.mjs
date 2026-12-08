@@ -1,5 +1,5 @@
 import { GameError, requireValue, requireAccount, text, emailAddress, emailKey, usernameKey,
-  createGame, invitePerson, answerInvitation, withdrawInvitation, launchGame, gameView } from "./domain.mjs";
+  createGame, invitePerson, answerInvitation, withdrawInvitation, launchGame, gameView, removeMember } from "./domain.mjs";
 
 const escapeHtml = value => value.replace(/[&<>"']/gu, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 const validId = value => { requireValue(typeof value === "string" && /^[a-zA-Z0-9_-]{1,100}$/u.test(value), "invalid-argument", "Sorteo inválido."); return value; };
@@ -68,7 +68,7 @@ export function createService(db, { origin = "https://amigo-invisible-b52dd.web.
         games.where("accessUids", "array-contains", account.uid).get(),
         pendingInvitations(account),
       ]);
-      return { games: mine.docs.map(doc => gameView(doc.data(), account.uid)).sort((a, b) => b.createdAt - a.createdAt),
+      return { games: mine.docs.filter(doc => doc.data().phase !== "deleted").map(doc => gameView(doc.data(), account.uid)).sort((a, b) => b.createdAt - a.createdAt),
         invitations: pending, mailEnabled };
     }
     if (action === "create") {
@@ -82,6 +82,46 @@ export function createService(db, { origin = "https://amigo-invisible-b52dd.web.
       return { id: ref.id };
     }
     const ref = games.doc(validId(input.drawId));
+    if (action === "delete") {
+      await db.runTransaction(async tx => {
+        const previous = await tx.get(ref);
+        const draw = previous.data();
+        requireValue(draw, "not-found", "No encontramos este sorteo.");
+        requireValue(draw.ownerId === account.uid, "permission-denied", "Solo quien creó el sorteo puede eliminarlo.");
+        // El marcador conserva solo la propiedad para reintentar la eliminación.
+        tx.set(ref, { id: ref.id, ownerId: account.uid, phase: "deleted", deletedAt: draw.deletedAt ?? Date.now() });
+      });
+      // Limpiar en lotes permite borrar también sorteos con mucho historial.
+      // Cada par invitación/correo se elimina atómicamente y puede reintentarse.
+      const records = await invitations.where("drawId", "==", ref.id).get();
+      for (let index = 0; index < records.docs.length; index += 200) {
+        const batch = db.batch();
+        for (const doc of records.docs.slice(index, index + 200)) {
+          batch.delete(doc.ref);
+          batch.delete(mail.doc(doc.id));
+        }
+        await batch.commit();
+      }
+      return { deleted: true };
+    }
+    if (action === "removeMember") {
+      requireValue(typeof input.uid === "string" && input.uid.length > 0 && input.uid.length <= 128, "invalid-argument", "Participante inválido.");
+      requireValue(["open", "drawn"].includes(input.expectedPhase), "invalid-argument", "Actualizá el sorteo antes de continuar.");
+      let reset = false;
+      await db.runTransaction(async tx => {
+        const previous = await tx.get(ref);
+        const draw = previous.data();
+        const next = removeMember(draw, account.uid, input.uid, input.expectedPhase, Date.now());
+        reset = draw.phase === "drawn" && next.phase === "open";
+        tx.set(ref, next);
+        for (const [key, invite] of Object.entries(next.invitations)) {
+          if (invite.uid === input.uid && invite.status === "removed") {
+            tx.set(invitations.doc(`${ref.id}_${key}`), invitationRecord(next, invite));
+          }
+        }
+      });
+      return { removed: true, reset };
+    }
     if (action === "details") {
       const snapshot = await ref.get();
       const draw = snapshot.data();

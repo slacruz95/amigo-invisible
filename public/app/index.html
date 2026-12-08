@@ -83,8 +83,7 @@
       <button id="refresh-dashboard" type="button" class="quiet-button">Actualizar</button>
     </section>
     <section id="game" hidden>
-      <a href="#" class="game-back" aria-label="Volver a la lista de sorteos"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m14 6-6 6 6 6M8 12h12"/></svg>Volver</a>
-      <div class="game-heading"><p id="game-phase" class="badge"></p><h2 id="game-title"></h2><p id="game-owner" class="muted"></p></div>
+      <div class="game-heading"><h2 id="game-title"></h2><p id="game-owner" class="muted"></p></div>
       <div id="my-result" class="result-card" hidden><p>Te toca regalarle a</p><h3 id="recipient"></h3><p id="recipient-username" class="muted"></p></div>
       <p id="game-waiting"></p>
       <h3>Participantes <span id="member-count"></span></h3><ul id="members" class="member-list"></ul>
@@ -97,8 +96,9 @@
         </div>
         <div id="pending-invitations"><h3>Invitaciones</h3><ul id="invitations" class="card-list"></ul></div>
         <div id="launch-area"><p id="launch-hint"></p><button id="launch" type="button">Lanzar sorteo</button></div>
+        <div class="delete-game-area"><button id="delete-game" type="button" class="quiet-button danger-button">Eliminar sorteo</button></div>
       </div>
-      <button id="refresh-game" type="button" class="quiet-button">Actualizar</button>
+      <div class="game-footer"><a href="#" class="game-back" aria-label="Volver a la lista de sorteos"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m14 6-6 6 6 6M8 12h12"/></svg>Volver</a><button id="refresh-game" type="button" class="quiet-button">Actualizar</button></div>
     </section>
     <p id="account-status" role="status" aria-live="polite"></p>
     <footer id="account-footer" class="participant-footer" hidden><button id="account-signout" class="quiet-button" type="button">Salir</button></footer>

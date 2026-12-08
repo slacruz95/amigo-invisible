@@ -174,15 +174,13 @@ function renderDashboard(data) {
 function renderGame(game) {
   currentGame = game;
   find("game-title").textContent = game.title;
-  find("game-phase").textContent = game.phase === "drawn" ? "Sorteado" : "Abierto";
-  find("game-phase").classList.toggle("badge-drawn", game.phase === "drawn");
   find("game-owner").textContent = game.isOwner ? "Organizás vos" : `Organiza ${game.ownerName}`;
   find("my-result").hidden = !game.recipient;
   find("recipient").textContent = game.recipient?.name ?? "";
   find("recipient-username").textContent = game.recipient ? `@${game.recipient.username}` : "";
   const waiting = find("game-waiting");
   waiting.hidden = Boolean(game.recipient) || (game.isOwner && game.phase === "open");
-  waiting.textContent = game.phase === "drawn" ? "Organizaste este sorteo sin participar." : "Esperando el sorteo.";
+  waiting.textContent = game.phase === "drawn" ? "Organizaste este sorteo sin participar." : game.wasReset ? "Cambió la lista de participantes. Esperando un nuevo sorteo." : "Esperando el sorteo.";
   find("member-count").textContent = `(${game.members.length})`;
   find("members").replaceChildren(...game.members.map(member => {
     const row = element("li");
@@ -191,6 +189,20 @@ function renderGame(game) {
     const identity = element("div");
     identity.append(element("span", member.name, "member-name"), element("span", `@${member.username}`, "muted"));
     row.append(avatar, identity);
+    if (game.isOwner) {
+      const remove = button("Quitar", async () => {
+        const message = game.phase === "drawn"
+          ? `¿Quitar a ${member.name}? Se anularán todas las asignaciones. El sorteo volverá a estar abierto y tendrás que lanzarlo de nuevo.`
+          : `¿Quitar a ${member.name} de este sorteo?`;
+        if (!window.confirm(message)) return;
+        const result = await client.api("removeMember", { drawId: game.id, uid: member.uid, expectedPhase: game.phase });
+        await loadGame(game.id);
+        status.textContent = result.reset ? "Participante quitado. Las asignaciones se anularon; podés volver a sortear." : "Participante quitado.";
+      }, true);
+      remove.setAttribute("aria-label", `Quitar a ${member.name} (@${member.username})`);
+      remove.classList.add("remove-member");
+      row.append(remove);
+    }
     return row;
   }));
   find("organizer").hidden = !game.isOwner;
@@ -235,8 +247,19 @@ async function loadDashboard() {
 }
 async function loadGame(id) {
   const current = generation;
-  const game = await client.api("details", { drawId: id });
-  if (current === generation) renderGame(game);
+  try {
+    const game = await client.api("details", { drawId: id });
+    if (current === generation) renderGame(game);
+  } catch (error) {
+    if (current !== generation) return;
+    if (!["functions/not-found", "functions/permission-denied"].includes(error.code)) throw error;
+    currentGame = undefined;
+    find("recipient").textContent = "";
+    find("my-result").hidden = true;
+    history.replaceState(null, "", "#");
+    await route();
+    status.textContent = "Este sorteo ya no está disponible para tu cuenta.";
+  }
 }
 async function route() {
   ++generation;
@@ -348,6 +371,14 @@ find("copy-invitation").onclick = () => run(async () => {
 });
 find("refresh-dashboard").onclick = () => run(loadDashboard);
 find("refresh-game").onclick = () => run(() => loadGame(currentGame.id));
+find("delete-game").onclick = () => run(async () => {
+  const game = currentGame;
+  if (!window.confirm(`¿Eliminar «${game.title}»? Se borrarán sus participantes, invitaciones y resultados. No se puede deshacer.`)) return;
+  await client.api("delete", { drawId: game.id });
+  history.replaceState(null, "", "#");
+  await route();
+  status.textContent = "Sorteo eliminado.";
+});
 async function signOutAccount() {
   const invitationHash = invitationRoute() ? location.hash : "";
   await client.signOut(client.auth);

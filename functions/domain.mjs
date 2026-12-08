@@ -29,7 +29,7 @@ export function requireAccount(auth, requireVerified = false) {
   return { uid: auth.uid, email };
 }
 export function requireOwner(draw, uid) {
-  requireValue(draw, "not-found", "No encontramos este sorteo.");
+  requireValue(draw && draw.phase !== "deleted", "not-found", "No encontramos este sorteo.");
   requireValue(draw.ownerId === uid, "permission-denied", "Solo quien creó el sorteo puede administrarlo.");
 }
 export function requireOpen(draw) {
@@ -95,14 +95,34 @@ export function launchGame(draw, actor, now) {
   return { ...draw, phase: "drawn", drawnAt: now,
     assignments: Object.fromEntries(participants.map((uid, index) => [uid, recipients[index]])) };
 }
+export function removeMember(draw, actor, uid, expectedPhase, now) {
+  requireOwner(draw, actor);
+  if (!Object.hasOwn(draw.members, uid)) return draw;
+  requireValue(draw.phase === expectedPhase, "failed-precondition", "El sorteo cambió. Actualizá la pantalla antes de quitar a esta persona.");
+  requireValue(["open", "drawn"].includes(draw.phase), "failed-precondition", "No se puede modificar este sorteo.");
+  const members = { ...draw.members };
+  delete members[uid];
+  const invitations = Object.fromEntries(Object.entries(draw.invitations).map(([key, invite]) =>
+    [key, invite.uid === uid && invite.status === "accepted" ? { ...invite, status: "removed" } : invite]));
+  const next = { ...draw, members, invitations,
+    accessUids: draw.accessUids.filter(memberUid => memberUid !== uid || memberUid === draw.ownerId) };
+  if (draw.phase === "drawn") {
+    next.phase = "open";
+    next.assignments = {};
+    next.resetAt = now;
+    delete next.drawnAt;
+  }
+  return next;
+}
 export function gameView(draw, uid, delivery = {}) {
-  requireValue(draw, "not-found", "No encontramos este sorteo.");
+  requireValue(draw && draw.phase !== "deleted", "not-found", "No encontramos este sorteo.");
   requireValue(draw.accessUids.includes(uid), "permission-denied", "No participás en este sorteo.");
   const owner = draw.ownerId === uid;
   const recipient = draw.assignments[uid];
   return { id: draw.id, title: draw.title, ownerName: draw.ownerName, isOwner: owner,
     phase: draw.phase, createdAt: draw.createdAt, drawnAt: draw.drawnAt ?? null,
-    members: Object.values(draw.members), participating: Boolean(draw.members[uid]),
+    members: Object.entries(draw.members).map(([memberUid, member]) => ({ ...member, ...(owner ? { uid: memberUid } : {}) })), participating: Boolean(draw.members[uid]),
+    wasReset: draw.phase === "open" && Boolean(draw.resetAt),
     recipient: recipient ? draw.members[recipient] : null,
     pending: Object.values(draw.invitations).filter(invite => invite.status === "pending").length,
     invitations: owner ? Object.values(draw.invitations).map(invite => ({ ...invite,
