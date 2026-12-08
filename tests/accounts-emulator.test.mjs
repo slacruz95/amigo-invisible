@@ -55,8 +55,14 @@ test("cuentas, permisos, invitaciones y sorteo con Firebase emulado", { skip: !p
     const inbox = (await call(other, "dashboard")).result.invitations;
     assert.equal(inbox.length, 1);
     assert.equal(inbox[0].drawId, drawId);
+    const notifications = (await call(other, "notifications")).result.invitations;
+    assert.equal(notifications.length, 1);
+    assert.equal(notifications[0].drawId, drawId);
+    assert.deepEqual((await call(owner, "notifications")).result.invitations, []);
+    assert.equal((await call(null, "notifications")).error.status, "UNAUTHENTICATED");
     assert.equal((await call(owner, "launch", { drawId })).error.status, "FAILED_PRECONDITION");
     assert.ok((await call(other, "answer", { drawId, accept: true })).result.accepted);
+    assert.deepEqual((await call(other, "notifications")).result.invitations, []);
     assert.equal((await call(other, "details", { drawId })).result.members.length, 2);
   });
   let future;
@@ -66,6 +72,7 @@ test("cuentas, permisos, invitaciones y sorteo con Firebase emulado", { skip: !p
     await call(owner, "invite", { drawId, target: email });
     assert.equal((await call(owner, "details", { drawId })).result.pending, 1);
     future = await signup("future");
+    assert.equal((await call(future, "notifications")).result.invitations[0].drawId, drawId);
     await call(future, "saveProfile", { name: "Futuro", username: user("future") });
     assert.equal((await call(future, "dashboard")).result.invitations[0].drawId, drawId);
     await call(future, "answer", { drawId, accept: true });

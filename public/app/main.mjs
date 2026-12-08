@@ -8,7 +8,7 @@ try {
   // Keep the family link hidden when local storage is unavailable.
 }
 const status = find("account-status");
-const views = ["loading", "auth", "verify", "profile", "dashboard", "game"];
+const views = ["loading", "auth", "verify", "profile", "dashboard", "game", "invitation", "notification-inbox"];
 let client;
 let profile;
 let mailEnabled = false;
@@ -19,13 +19,26 @@ let busy = false;
 let creationId;
 let accountUid;
 let refreshing = false;
+let pendingInvites = [];
+let displayedInvitation;
+
+function invitationRoute() {
+  return /^#invitacion\/([a-zA-Z0-9_-]{1,100})$/u.exec(location.hash)?.[1];
+}
 
 function show(id) {
   for (const view of views) find(view).hidden = view !== id;
   const signedIn = Boolean(client?.auth.currentUser && !client.auth.currentUser.isAnonymous);
   find("account-footer").hidden = !signedIn;
   find("dashboard-link").hidden = !profile;
+  find("notifications-link").hidden = !profile;
   find("account-name").textContent = profile?.name ?? "";
+  find("invitation-notice").hidden = !profile || !pendingInvites.length || id !== "game";
+  if (id === "auth") setRegistration(registration);
+  for (const [link, active] of [["dashboard-link", id === "dashboard" || id === "game"], ["notifications-link", id === "notification-inbox" || id === "invitation"]]) {
+    if (active) find(link).setAttribute("aria-current", "page");
+    else find(link).removeAttribute("aria-current");
+  }
 }
 function element(tag, content, className) {
   const node = document.createElement(tag);
@@ -61,7 +74,9 @@ function onSubmit(id, action) {
 }
 function setRegistration(value) {
   registration = value;
-  find("auth-title").textContent = registration ? "Creá tu cuenta" : "Entrá a tus sorteos";
+  const fromInvitation = Boolean(invitationRoute());
+  find("auth-title").textContent = fromInvitation ? (registration ? "Creá tu cuenta para aceptar" : "Ingresá para aceptar la invitación") : (registration ? "Creá tu cuenta" : "Entrá a tus sorteos");
+  find("auth-invitation-hint").hidden = !fromInvitation;
   find("auth-submit").textContent = registration ? "Crear cuenta" : "Entrar";
   find("toggle-auth").textContent = registration ? "Ya tengo cuenta" : "Crear una cuenta";
   find("password").autocomplete = registration ? "new-password" : "current-password";
@@ -71,67 +86,127 @@ function updateLaunch() {
 }
 function invitationUrl(id) { return `${location.origin}/app/#invitacion/${id}`; }
 
+async function answerInvite(invite, accept) {
+  await client.api("answer", { drawId: invite.drawId, accept });
+  await loadNotifications();
+  if (accept) location.hash = `sorteo/${invite.drawId}`;
+  else {
+    history.replaceState(null, "", "#invitaciones");
+    await route();
+  }
+}
+function invitationCard(invite) {
+  const item = element("li");
+  const title = element("h3");
+  const link = element("a", invite.title, "invitation-title-link");
+  link.href = `#invitacion/${invite.drawId}`;
+  title.append(link);
+  item.append(title, element("p", `Invita ${invite.ownerName}`, "muted"));
+  const actions = element("div", null, "card-actions");
+  actions.append(button("Aceptar", () => answerInvite(invite, true)), button("Rechazar", () => answerInvite(invite, false), true));
+  item.append(actions);
+  return item;
+}
+function updateNotifications(invitations) {
+  pendingInvites = invitations;
+  const count = invitations.length;
+  find("notification-count").textContent = String(count);
+  find("notification-count").hidden = !count;
+  find("notifications-link").setAttribute("aria-label", count ? `Invitaciones: ${count} pendientes` : "Invitaciones");
+  find("invitation-notice-text").textContent = count === 1 ? "Tenés una invitación pendiente." : `Tenés ${count} invitaciones pendientes.`;
+  find("invitation-notice").hidden = !profile || !count || find("game").hidden;
+  find("empty-notifications").hidden = count > 0;
+  find("notification-list").replaceChildren(...invitations.map(invitationCard));
+}
+async function loadNotifications() {
+  const current = generation;
+  const data = await client.api("notifications");
+  if (current === generation && profile) updateNotifications(data.invitations);
+}
+async function loadInvitation(id) {
+  displayedInvitation = pendingInvites.find(invite => invite.drawId === id);
+  const current = generation;
+  if (!displayedInvitation) {
+    try {
+      const game = await client.api("details", { drawId: id });
+      if (current !== generation) return;
+      history.replaceState(null, "", `#sorteo/${id}`);
+      renderGame(game);
+      return;
+    } catch (error) {
+      if (current !== generation) return;
+      if (!["functions/not-found", "functions/permission-denied"].includes(error.code)) throw error;
+    }
+  }
+  find("invitation-title").textContent = displayedInvitation?.title ?? "Esta invitación no está disponible";
+  find("invitation-description").textContent = displayedInvitation ? `${displayedInvitation.ownerName} te invitó a participar.` : `Ingresaste con ${client.auth.currentUser.email}. Usá el email invitado o consultá con quien organiza.`;
+  find("invitation-actions").hidden = !displayedInvitation;
+  find("invitation-switch-account").hidden = Boolean(displayedInvitation);
+  show("invitation");
+}
+
 function renderDashboard(data) {
   mailEnabled = data.mailEnabled;
+  updateNotifications(data.invitations);
   find("mail-notice").hidden = mailEnabled;
   find("my-username").textContent = `@${profile.username}`;
   const targetId = location.hash.split("/")[1];
   find("inbox-area").hidden = !data.invitations.length;
-  const inbox = data.invitations.sort((a, b) => Number(b.drawId === targetId) - Number(a.drawId === targetId)).map(invite => {
-    const item = element("li");
-    item.append(element("h3", invite.title), element("p", `${invite.ownerName} te invitó a participar.`));
-    const actions = element("div", null, "card-actions");
-    actions.append(button("Aceptar invitación", async () => {
-      await client.api("answer", { drawId: invite.drawId, accept: true });
-      location.hash = `sorteo/${invite.drawId}`;
-    }), button("Rechazar", async () => {
-      await client.api("answer", { drawId: invite.drawId, accept: false });
-      await loadDashboard();
-    }, true));
-    item.append(actions);
-    return item;
-  });
+  const inbox = [...data.invitations].sort((a, b) => Number(b.drawId === targetId) - Number(a.drawId === targetId)).map(invitationCard);
   find("inbox").replaceChildren(...inbox);
   find("empty-games").hidden = data.games.length > 0;
   find("games").replaceChildren(...data.games.map(game => {
-    const item = element("li");
-    item.append(element("h3", game.title), element("p", game.isOwner ? "Organizás vos" : `Organiza ${game.ownerName}`, "muted"),
-      element("p", `${game.phase === "drawn" ? "Sorteado" : "Inscripción abierta"} · ${game.members.length} ${game.members.length === 1 ? "participante" : "participantes"}${game.pending ? ` · ${game.pending} ${game.pending === 1 ? "invitación pendiente" : "invitaciones pendientes"}` : ""}`));
+    const item = element("li", null, "game-card");
+    const heading = element("div", null, "card-heading");
+    heading.append(element("span", game.phase === "drawn" ? "Sorteado" : "Abierto", `badge ${game.phase === "drawn" ? "badge-drawn" : ""}`));
+    item.append(heading, element("h3", game.title), element("p", game.isOwner ? "Organizás vos" : `Organiza ${game.ownerName}`, "muted"));
+    const footer = element("div", null, "card-bottom");
+    const count = `${game.members.length} ${game.members.length === 1 ? "participante" : "participantes"}`;
+    footer.append(element("span", `${count}${game.pending ? ` · ${game.pending} por confirmar` : ""}`, "muted"));
     const link = element("a", game.phase === "drawn" && game.participating ? "Ver mi resultado" : "Abrir sorteo");
     link.href = `#sorteo/${game.id}`;
-    item.append(link);
+    footer.append(link);
+    item.append(footer);
     return item;
   }));
-  if (location.hash.startsWith("#invitacion/") && !data.invitations.some(invite => invite.drawId === targetId)) {
-    const game = data.games.find(game => game.id === targetId);
-    if (game) { location.hash = `sorteo/${game.id}`; return; }
-    status.textContent = "No hay una invitación pendiente para este sorteo con tu email. Revisá la cuenta con la que ingresaste o consultá con quien te invitó.";
-  }
   show("dashboard");
 }
 function renderGame(game) {
   currentGame = game;
   find("game-title").textContent = game.title;
-  find("game-phase").textContent = game.phase === "drawn" ? "SORTEO REALIZADO" : "PREPARANDO LA SORPRESA";
+  find("game-phase").textContent = game.phase === "drawn" ? "Sorteado" : "Abierto";
+  find("game-phase").classList.toggle("badge-drawn", game.phase === "drawn");
   find("game-owner").textContent = game.isOwner ? "Organizás vos" : `Organiza ${game.ownerName}`;
   find("my-result").hidden = !game.recipient;
   find("recipient").textContent = game.recipient?.name ?? "";
   find("recipient-username").textContent = game.recipient ? `@${game.recipient.username}` : "";
-  find("game-waiting").textContent = game.phase === "drawn" ? (game.participating ? "Guardá la sorpresa hasta el intercambio." : "Organizaste este sorteo sin participar.") : "Cuando todas las personas acepten, el organizador podrá lanzar el sorteo.";
+  const waiting = find("game-waiting");
+  waiting.hidden = Boolean(game.recipient) || (game.isOwner && game.phase === "open");
+  waiting.textContent = game.phase === "drawn" ? "Organizaste este sorteo sin participar." : "Esperando el sorteo.";
   find("member-count").textContent = `(${game.members.length})`;
-  find("members").replaceChildren(...game.members.map(member => element("li", `${member.name} · @${member.username}`)));
+  find("members").replaceChildren(...game.members.map(member => {
+    const row = element("li");
+    const avatar = element("span", member.name.slice(0, 1).toLocaleUpperCase("es"), "avatar");
+    avatar.setAttribute("aria-hidden", "true");
+    const identity = element("div");
+    identity.append(element("span", member.name, "member-name"), element("span", `@${member.username}`, "muted"));
+    row.append(avatar, identity);
+    return row;
+  }));
   find("organizer").hidden = !game.isOwner;
   find("invite-area").hidden = game.phase !== "open";
   find("launch-area").hidden = game.phase !== "open";
   find("invitation-link").value = invitationUrl(game.id);
-  find("empty-invitations").hidden = game.invitations.length > 0;
-  const labels = { pending: "Pendiente de aceptar", accepted: "Aceptó", declined: "Rechazó", withdrawn: "Retirada" };
+  find("mail-notice").hidden = mailEnabled;
+  const visibleInvitations = game.invitations.filter(invite => ["pending", "declined"].includes(invite.status));
+  find("pending-invitations").hidden = !visibleInvitations.length;
+  const labels = { pending: "Por confirmar", declined: "Rechazada" };
   const delivery = { "not-configured": "Email: envío sin configurar", "not-sent": "Email: sin enviar", pending: "Email: en cola", sent: "Email: enviado", error: "Email: falló el envío" };
-  find("invitations").replaceChildren(...game.invitations.map(invite => {
+  find("invitations").replaceChildren(...visibleInvitations.map(invite => {
     const item = element("li");
-    item.append(element("p", invite.username ? `@${invite.username}` : invite.email), element("p", labels[invite.status], "muted"));
+    item.append(element("p", invite.username ? `@${invite.username}` : invite.email, "invite-name"), element("span", labels[invite.status], "badge"));
     if (invite.status === "pending") {
-      item.append(element("p", delivery[invite.delivery], "muted"));
+      if (mailEnabled) item.append(element("p", delivery[invite.delivery], "muted"));
       if (game.phase === "open") {
         const actions = element("div", null, "card-actions");
         actions.append(button("Retirar invitación", async () => {
@@ -149,7 +224,7 @@ function renderGame(game) {
     }
     return item;
   }));
-  find("launch-hint").textContent = game.pending ? `Faltan ${game.pending} respuestas. Podés esperar o retirar las invitaciones pendientes.` : game.members.length < 2 ? "Necesitás al menos dos participantes confirmados." : "Todos confirmaron. Ya podés lanzar el sorteo.";
+  find("launch-hint").textContent = game.pending ? `${game.pending} ${game.pending === 1 ? "persona por confirmar" : "personas por confirmar"}.` : game.members.length < 2 ? "Mínimo: dos participantes." : "Todo listo para sortear.";
   updateLaunch();
   show("game");
 }
@@ -166,15 +241,26 @@ async function loadGame(id) {
 async function route() {
   ++generation;
   currentGame = undefined;
-  if (!profile) return;
+  if (!profile) {
+    if (!client?.auth.currentUser) show("auth");
+    return;
+  }
   const [mode, id] = location.hash.slice(1).split("/");
-  if (mode === "sorteo" && id) await loadGame(id);
+  const current = generation;
+  if (mode === "invitacion" || mode === "invitaciones") {
+    await loadNotifications();
+    if (current !== generation) return;
+    if (mode === "invitacion" && invitationRoute()) await loadInvitation(id);
+    else show("notification-inbox");
+  } else if (mode === "sorteo" && id) await Promise.all([loadGame(id), loadNotifications()]);
   else await loadDashboard();
 }
 async function loadAccount(user) {
   const current = ++generation;
   profile = undefined;
   currentGame = undefined;
+  displayedInvitation = undefined;
+  updateNotifications([]);
   if (user?.uid !== accountUid) {
     creationId = undefined;
     find("profile-form").reset();
@@ -221,7 +307,7 @@ find("google").onclick = () => run(async () => {
 find("reset-password").onclick = () => run(async () => {
   const email = find("email");
   if (!email.reportValidity() || !email.value.trim()) { email.focus(); status.textContent = "Escribí tu email para recuperar la contraseña."; return; }
-  await client.sendPasswordResetEmail(client.auth, email.value.trim(), { url: `${location.origin}/app/` });
+  await client.sendPasswordResetEmail(client.auth, email.value.trim(), { url: `${location.origin}/app/${invitationRoute() ? location.hash : ""}` });
   status.textContent = "Si ese email tiene cuenta, recibirás un enlace para recuperar la contraseña. Revisá también spam.";
 });
 find("resend-verification").onclick = () => run(async () => {
@@ -249,7 +335,7 @@ onSubmit("invite-form", async () => {
   const result = await client.api("invite", { drawId: currentGame.id, target: find("invite-target").value });
   find("invite-form").reset();
   await loadGame(currentGame.id);
-  status.textContent = result.mailEnabled ? "Invitación creada. El email quedó en cola de envío." : "Invitación creada en la app. Podés compartir el enlace; el envío por email todavía no está configurado.";
+  status.textContent = result.mailEnabled ? "Invitación creada. Email en cola." : "Invitación creada. Compartí el enlace para avisarle.";
 });
 find("launch").onclick = () => run(async () => {
   if (!window.confirm(`¿Lanzar «${currentGame.title}» entre ${currentGame.members.length} personas? Este sorteo no se podrá modificar.`)) return;
@@ -257,19 +343,24 @@ find("launch").onclick = () => run(async () => {
   await loadGame(currentGame.id);
 });
 find("copy-invitation").onclick = () => run(async () => {
-  try { await navigator.clipboard.writeText(find("invitation-link").value); status.textContent = "Enlace copiado. Solo podrán aceptar los emails que invitaste."; }
+  try { await navigator.clipboard.writeText(find("invitation-link").value); status.textContent = "Enlace copiado."; }
   catch { find("invitation-link").select(); status.textContent = "Copiá el enlace seleccionado."; }
 });
 find("refresh-dashboard").onclick = () => run(loadDashboard);
 find("refresh-game").onclick = () => run(() => loadGame(currentGame.id));
-find("account-signout").onclick = () => run(async () => {
+async function signOutAccount() {
+  const invitationHash = invitationRoute() ? location.hash : "";
   await client.signOut(client.auth);
-  history.replaceState(null, "", location.pathname);
+  history.replaceState(null, "", location.pathname + invitationHash);
   profile = undefined;
   find("auth-form").reset();
   setRegistration(false);
   status.textContent = "";
-});
+}
+find("account-signout").onclick = () => run(signOutAccount);
+find("invitation-switch-account").onclick = () => run(signOutAccount);
+find("accept-invitation").onclick = () => run(() => answerInvite(displayedInvitation, true));
+find("decline-invitation").onclick = () => run(() => answerInvite(displayedInvitation, false));
 find("retry-account").onclick = () => run(() => loadAccount(client.auth.currentUser));
 window.addEventListener("hashchange", () => { void run(route); });
 
@@ -278,8 +369,12 @@ async function refreshVisible() {
   refreshing = true;
   const current = generation;
   try {
-    if (!find("game").hidden && currentGame) await loadGame(currentGame.id);
+    if (!find("game").hidden && currentGame) await Promise.all([loadGame(currentGame.id), loadNotifications()]);
     else if (!find("dashboard").hidden) await loadDashboard();
+    else if (!find("invitation").hidden || !find("notification-inbox").hidden) {
+      await loadNotifications();
+      if (current === generation && invitationRoute()) await loadInvitation(invitationRoute());
+    }
   } catch (error) {
     if (current === generation) status.textContent = friendlyError(error);
   } finally { refreshing = false; }

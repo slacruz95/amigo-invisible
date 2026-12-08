@@ -10,6 +10,10 @@ export function createService(db, { origin = "https://amigo-invisible-b52dd.web.
   const games = db.collection("accountDraws");
   const invitations = db.collection("accountInvitations");
   const mail = db.collection("mail");
+  async function pendingInvitations(account) {
+    const snapshot = await invitations.where("key", "==", emailKey(account.email)).get();
+    return snapshot.docs.map(doc => doc.data()).filter(invite => invite.status === "pending");
+  }
   async function profileFor(account) {
     const doc = await users.doc(account.uid).get();
     requireValue(doc.exists, "failed-precondition", "Elegí tu nombre de usuario para continuar.");
@@ -57,14 +61,15 @@ export function createService(db, { origin = "https://amigo-invisible-b52dd.web.
       const doc = await users.doc(account.uid).get();
       return { profile: doc.exists ? { ...doc.data(), email: account.email } : null, mailEnabled, requireVerified };
     }
+    if (action === "notifications") return { invitations: await pendingInvitations(account) };
     const profile = await profileFor(account);
     if (action === "dashboard") {
       const [mine, pending] = await Promise.all([
         games.where("accessUids", "array-contains", account.uid).get(),
-        invitations.where("key", "==", emailKey(account.email)).get(),
+        pendingInvitations(account),
       ]);
       return { games: mine.docs.map(doc => gameView(doc.data(), account.uid)).sort((a, b) => b.createdAt - a.createdAt),
-        invitations: pending.docs.map(doc => doc.data()).filter(invite => invite.status === "pending"), mailEnabled };
+        invitations: pending, mailEnabled };
     }
     if (action === "create") {
       validId(input.requestId);
